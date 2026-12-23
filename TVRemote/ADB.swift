@@ -45,11 +45,12 @@ struct ADB: Sendable {
 
     func press(_ key: Key, host: String) async throws {
         guard Self.isValidHost(host) else { throw ADBError(errorDescription: "invalid host") }
-        let out = try await run(["-s", serial(host), "shell", "input", "keyevent", "\(key.rawValue)"])
-        if out.localizedCaseInsensitiveContains("error") { throw ADBError(errorDescription: out.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let out = try await run(["-s", serial(host), "shell", "input", "keyevent", "\(key.rawValue)"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        // R26: keyevent prints nothing on success, and adb failures don't always say "error".
+        if !out.isEmpty { throw ADBError(errorDescription: out) }
     }
 
-    // `grep -m1` makes the dumps print "Broken pipe" noise, and PlaybackState contains "error=", so output is never an error.
+    // `grep -m1` makes the dumps print "Broken pipe" noise, and PlaybackState contains "error=", so only output with nothing recognisable is an error (R29).
     static let stateCommand = [
         "dumpsys power | grep -m1 mWakefulness=",
         "dumpsys window | grep -m1 mCurrentFocus",
@@ -59,7 +60,10 @@ struct ADB: Sendable {
 
     func state(host: String) async throws -> TVState {
         guard Self.isValidHost(host) else { throw ADBError(errorDescription: "invalid host") }
-        return TVState(parsing: try await run(["-s", serial(host), "shell", Self.stateCommand]))
+        let out = try await run(["-s", serial(host), "shell", Self.stateCommand])
+        let state = TVState(parsing: out)
+        if state == TVState() { throw ADBError(errorDescription: out.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return state
     }
 
     static let live = ADB { args in
@@ -74,14 +78,15 @@ struct ADB: Sendable {
     // R22: a hung adb is terminated after `timeout` so the press queue keeps moving.
     static func exec(_ bin: String, _ args: [String], timeout: Duration = .seconds(5)) async throws -> String {
         try await withCheckedThrowingContinuation { cont in
-            nonisolated(unsafe) let p = Process()
+            let p = Process()
             let pipe = Pipe()
             p.executableURL = URL(fileURLWithPath: bin)
             p.arguments = args
             p.standardOutput = pipe
             p.standardError = pipe
             // shortcut: output is read after exit; fine for tiny adb output, would deadlock past the 64KB pipe buffer.
-            p.terminationHandler = { _ in
+            p.terminationHandler = { p in
+                if p.terminationReason == .uncaughtSignal { cont.resume(throwing: ADBError(errorDescription: "ТВ не отвечает")); return } // R26
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 cont.resume(returning: String(decoding: data, as: UTF8.self))
             }

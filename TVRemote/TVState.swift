@@ -29,7 +29,7 @@ struct TVState: Equatable, Sendable {
             else if line.hasPrefix("metadata:"), playing == nil, let s = state, s == 2 || s == 3 {
                 playing = s == 3
                 // shortcut: titles containing ", " get cut at the comma, upgrade if the TV's metadata format allows quoting.
-                title = line.firstMatch(of: /description=(.*?)(?:, |$)/).map { String($0.1) }
+                title = line.firstMatch(of: /description=(.*?)(?:, |$)/).flatMap { $0.1 == "null" ? nil : String($0.1) } // R32
             }
         }
     }

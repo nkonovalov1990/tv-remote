@@ -1,4 +1,4 @@
-// Covers R3 (connect + auth check), R4/R4p (key codes / press), R6 (host validation), R7 (error surfacing), R13-R16 (state call), R18 (self-heal), R22 (timeout).
+// Covers R3 (connect + auth check), R4/R4p (key codes / press), R6 (host validation), R7 (error surfacing), R13-R16 (state call), R18 (self-heal), R22 (timeout), R26 (any press output is an error), R29 (unreadable state).
 import Testing
 import Foundation
 import Synchronization
@@ -156,9 +156,19 @@ func connectSelfHealGivesUp() async {
     #expect(f.recorded.count == 3)
 }
 
-@Test("R22: a hung process is terminated after the timeout")
-func execTimesOut() async throws {
+@Test("R22, R26: a hung process is terminated after the timeout and reported as an error")
+func execTimesOut() async {
     let start = ContinuousClock.now
-    _ = try await ADB.exec("/bin/sleep", ["10"], timeout: .milliseconds(300))
+    await #expect(throws: ADBError.self) { try await ADB.exec("/bin/sleep", ["10"], timeout: .milliseconds(300)) }
     #expect(ContinuousClock.now - start < .seconds(2))
+}
+
+@Test("R26: real adb 37 failures don't say 'error' but still throw", arguments: ["adb: device '192.168.1.5:5555' not found\n", "adb: device offline"])
+func pressErrorWithoutTheWord(out: String) async {
+    await #expect(throws: ADBError.self) { try await Fake([out]).adb.press(.home, host: "192.168.1.5") }
+}
+
+@Test("R29: state output with nothing recognisable throws")
+func stateUnreadable() async {
+    await #expect(throws: ADBError.self) { try await Fake(["adb: device '192.168.1.5:5555' not found"]).adb.state(host: "192.168.1.5") }
 }

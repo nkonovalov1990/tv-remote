@@ -1,3 +1,4 @@
+import ServiceManagement
 import SwiftUI
 
 /// One trapezoid of the D-pad; `quarter` = clockwise 90° turns from "up".
@@ -31,6 +32,7 @@ struct ContentView: View {
     private enum Field { case host, pad }
     @FocusState private var focus: Field?
     @State private var showSettings = false
+    @State private var launchAtLogin = false
 
     private let side: CGFloat = 308
     private let accent = Color(red: 0x0A / 255, green: 0x5F / 255, blue: 0xD6 / 255)
@@ -39,7 +41,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 12) {
             header
-            if showSettings || model.host.isEmpty { settings }
+            if showSettings { settings }
             if !model.isConnected {
                 Text(model.status)
                     .font(.caption).foregroundStyle(.secondary)
@@ -89,7 +91,12 @@ struct ContentView: View {
         .focusable()
         .focused($focus, equals: .pad)
         .focusEffectDisabled()
-        .onAppear { focus = .pad }
+        .onAppear {
+            focus = .pad
+            if model.host.isEmpty { showSettings = true } // R27
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+            discovery.refresh() // R31
+        }
         .task { // R10 connect first, then R17 poll; cancelled when the popover closes
             await model.connectIfSaved()
             while !Task.isCancelled {
@@ -113,7 +120,7 @@ struct ContentView: View {
             Text(model.tv?.appName ?? (model.host.isEmpty ? "Телевизор не выбран" : model.host)) // R14
                 .font(.subheadline.weight(.semibold))
             Spacer()
-            Button { showSettings.toggle() } label: { Image(systemName: "gearshape") }
+            Button { showSettings.toggle(); focus = .pad } label: { Image(systemName: "gearshape") }
                 .buttonStyle(.borderless)
                 .help("Настройки").accessibilityLabel("Настройки")
         }
@@ -123,18 +130,33 @@ struct ContentView: View {
         VStack(spacing: 8) {
             TextField("IP телевизора", text: $model.host)
                 .focused($focus, equals: .host)
-                .onSubmit { focus = .pad }
+                .onSubmit(connect) // R33
                 .textFieldStyle(.roundedBorder)
             HStack {
                 Menu("Найденные ТВ") {
                     ForEach(discovery.tvs) { tv in Button(tv.name) { model.host = tv.host } }
                 }
                 .disabled(discovery.tvs.isEmpty)
-                Button("Подключить") { Task { await model.connect() } }
+                Button("Подключить", action: connect)
                 Spacer()
                 Button("Выйти") { NSApp.terminate(nil) }
             }
+            Toggle("Запускать при входе", isOn: Binding { launchAtLogin } set: { setLaunchAtLogin($0) }) // R36
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func connect() {
+        focus = .pad // R33: arrows drive the TV again
+        Task { await model.connect() }
+    }
+
+    // On failure the toggle simply snaps back to the real state.
+    private func setLaunchAtLogin(_ on: Bool) {
+        let app = SMAppService.mainApp
+        try? on ? app.register() : app.unregister()
+        launchAtLogin = app.status == .enabled
+        if on, app.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     }
 
     private var media: some View {
@@ -154,6 +176,7 @@ struct ContentView: View {
                 key(.volumeDown, "speaker.minus", "Громкость меньше", size: 40, shape: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20), value: tv?.volume)
                 key(.volumeUp, "speaker.plus", "Громкость больше", size: 40, shape: UnevenRoundedRectangle(bottomTrailingRadius: 20, topTrailingRadius: 20), value: tv?.volume)
             }
+            .buttonRepeatBehavior(.enabled) // R35
             .overlay { // R15: sits on the divider between − and +
                 if let v = tv?.volume {
                     Text("\(v)").font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
@@ -187,9 +210,12 @@ struct ContentView: View {
     }
 
     /// The repeated key look: surface fill + hairline border, icon aligned inside; only the shape is hit-testable.
-    private func key<S: Shape>(_ k: Key, _ symbol: String, _ label: String, size: CGFloat = 22,
+    private func key<S: Shape>(_ k: Key, _ symbol: String, _ label: String, size: CGFloat,
                                tint: Color = .primary, shape: S, align: Alignment = .center, inset: CGFloat = 0, value: Int? = nil) -> some View {
-        Button { Task { await model.press(k) } } label: {
+        Button {
+            if (k == .volumeUp || k == .volumeDown) && model.isBacklogged { return } // R35
+            Task { await model.press(k) }
+        } label: {
             shape.fill(surface)
                 .overlay(shape.stroke(Color(nsColor: .separatorColor)))
                 .overlay(Image(systemName: symbol).font(.system(size: size)).foregroundStyle(tint).padding(inset)

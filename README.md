@@ -15,6 +15,9 @@ open TVRemote.xcodeproj   # ⌘R
 ```bash
 xcodebuild build -project TVRemote.xcodeproj -scheme TVRemote -configuration Release -derivedDataPath build -quiet && ditto build/Build/Products/Release/TVRemote.app "/Applications/TV Remote.app"
 ```
+На чужом Mac замените `DEVELOPMENT_TEAM` в `project.yml` на свою команду (без сертификата: `CODE_SIGN_IDENTITY: "-"` и удалите строку `DEVELOPMENT_TEAM`, но тогда разрешение ниже придётся выдавать после каждой сборки; почему — [ADR-0003](docs/adr/0003-stable-signing.md)) и снова выполните `xcodegen generate`.
+При первом подключении macOS спросит доступ к локальной сети — разрешите.
+
 На ТВ один раз: режим разработчика → «Отладка по сети»; при первом подключении нажать «Разрешить».
 
 ## Процесс

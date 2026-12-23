@@ -24,21 +24,30 @@ final class Discovery {
     func start() {
         guard browser == nil else { return }
         let b = NWBrowser(for: .bonjour(type: "_androidtvremote2._tcp", domain: nil), using: .tcp)
-        b.browseResultsChangedHandler = { [weak self] results, _ in
-            MainActor.assumeIsolated { // queue is .main
-                for r in results {
-                    guard case .service(let name, _, _, _) = r.endpoint else { continue }
-                    self?.resolve(name, r.endpoint)
-                }
-            }
+        b.browseResultsChangedHandler = { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.refresh() } // queue is .main
         }
         b.start(queue: .main)
         browser = b
     }
 
+    // R31: also called when the popover opens, since a new IP alone may not fire the browser's handler.
+    func refresh() {
+        var names: Set<String> = []
+        for r in browser?.browseResults ?? [] {
+            guard case .service(let name, _, _, _) = r.endpoint else { continue }
+            names.insert(name)
+            resolve(name, r.endpoint)
+        }
+        tvs.removeAll { !names.contains($0.name) }
+    }
+
+    func found(_ tv: TV) {
+        if let i = tvs.firstIndex(where: { $0.name == tv.name }) { tvs[i] = tv } else { tvs.append(tv) }
+    }
+
     // Connecting is the simplest way to turn a Bonjour service into an IP.
     private func resolve(_ name: String, _ endpoint: NWEndpoint) {
-        guard !tvs.contains(where: { $0.name == name }) else { return }
         let params = NWParameters.tcp
         (params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = .v4
         let c = NWConnection(to: endpoint, using: params)
@@ -49,10 +58,7 @@ final class Discovery {
             let host: String? = if case .hostPort(let h, _) = c.currentPath?.remoteEndpoint { Self.hostString(h) } else { nil }
             c.cancel()
             guard let host else { return }
-            MainActor.assumeIsolated {
-                guard let self, !self.tvs.contains(where: { $0.name == name }) else { return }
-                self.tvs.append(TV(name: name, host: host))
-            }
+            MainActor.assumeIsolated { self?.found(TV(name: name, host: host)) }
         }
         c.start(queue: .main)
     }

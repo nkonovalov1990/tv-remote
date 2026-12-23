@@ -42,3 +42,9 @@ func unknownApp() { #expect(TVState(parsing: "mCurrentFocus=Window{1 u0 org.foo.
 
 @Test("R13-R16: garbage and empty input give all nil", arguments: ["", "garbage\n\nxyz"])
 func garbage(_ s: String) { #expect(TVState(parsing: s) == TVState()) }
+
+@Test("R32: a player without metadata has no title", arguments: ["size=0, description=null", "size=3, description=null, null, null"])
+func nullTitle(meta: String) {
+    let s = TVState(parsing: "package=x\nstate=PlaybackState {state=3, position=0}\nmetadata: \(meta)")
+    #expect(s.title == nil && s.playing == true)
+}
