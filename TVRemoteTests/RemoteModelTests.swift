@@ -1,4 +1,4 @@
-// Covers R1 (host persistence), R3 (connect -> status), R7 (error -> status), R9 (tab persistence), R10 (connectIfSaved, isConnected), R11 (Local Network hint), R17 (refresh), R20 (press failure disconnects), R21 (isBusy), R25 (host trim), R26, R28-R30, R34 (truthful connection state), R35 (isBacklogged).
+// Covers R1 (host persistence), R3 (connect -> status), R7 (error -> status), R9 (tab persistence), R10 (connectIfSaved, isConnected), R11 (Local Network hint), R17 (refresh), R20 (press failure disconnects), R21 (isBusy), R25 (host trim), R26, R28-R30, R34 (truthful connection state), R35 (isBacklogged), R40 (authorization hint).
 import Testing
 import Foundation
 import Synchronization
@@ -33,7 +33,7 @@ func modelUnauthorized() async {
     let m = make(Fake(["failed to authenticate to 192.168.1.5:5555"]))
     m.host = "192.168.1.5"
     await m.connect()
-    #expect(m.status == "Разрешите подключение на ТВ и нажмите «Подключить» ещё раз")
+    #expect(m.status == RemoteModel.authHint)
 }
 
 @MainActor @Test("R3: invalid IP => Неверный IP")
@@ -386,4 +386,15 @@ func reconnectResetsFailures() async {
     await m.connect()
     await m.refresh()
     #expect(m.isConnected)
+}
+
+@MainActor @Test("R40: losing authorization on press or poll shows the hint, not adb's text")
+func unauthorizedHint() async {
+    let out = "adb: device unauthorized.\nThis adb server's $ADB_VENDOR_KEYS is not set"
+    let (m, _) = await connected([out])
+    await m.press(.home)
+    #expect(!m.isConnected && m.status == RemoteModel.authHint)
+    let (p, _) = await connected([out])
+    await p.refresh(); await p.refresh()
+    #expect(!p.isConnected && p.status == RemoteModel.authHint)
 }

@@ -1,4 +1,4 @@
-// Covers R3 (connect + auth check), R4/R4p (key codes / press), R6 (host validation), R7 (error surfacing), R13-R16 (state call), R18 (self-heal), R22 (timeout), R26 (any press output is an error), R29 (unreadable state).
+// Covers R3 (connect + auth check), R4/R4p (key codes / press), R6 (host validation), R7 (error surfacing), R13-R16 (state call), R18 (self-heal), R22 (timeout), R26 (any press output is an error), R29 (unreadable state), R39 (ask the TV again).
 import Testing
 import Foundation
 import Synchronization
@@ -171,4 +171,20 @@ func pressErrorWithoutTheWord(out: String) async {
 @Test("R29: state output with nothing recognisable throws")
 func stateUnreadable() async {
     await #expect(throws: ADBError.self) { try await Fake(["adb: device '192.168.1.5:5555' not found"]).adb.state(host: "192.168.1.5") }
+}
+
+private let unauthorized = "error: device unauthorized.\nThis adb server's $ADB_VENDOR_KEYS is not set"
+
+@Test("R39: a stale unauthorized connection is reopened once so the TV asks again")
+func connectAsksAgain() async {
+    let f = Fake(["already connected to 192.168.1.5:5555", unauthorized, "disconnected 192.168.1.5:5555", "failed to authenticate to 192.168.1.5:5555"])
+    #expect(await f.adb.connect("192.168.1.5") == .unauthorized)
+    #expect(f.recorded.map(\.first) == ["connect", "-s", "disconnect", "connect"])
+    #expect(f.recorded[2] == ["disconnect", "192.168.1.5:5555"])
+}
+
+@Test("R39: the reopened connection can succeed")
+func connectAsksAgainOK() async {
+    let f = Fake(["already connected to 192.168.1.5:5555", unauthorized, "", "connected to 192.168.1.5:5555", "device"])
+    #expect(await f.adb.connect("192.168.1.5") == .connected)
 }

@@ -49,7 +49,7 @@ final class RemoteModel {
         guard target == host, mine == attempt else { return } // R28: only the latest attempt counts
         switch result {
         case .connected: connected()
-        case .unauthorized: disconnect("Разрешите подключение на ТВ и нажмите «Подключить» ещё раз")
+        case .unauthorized: disconnect(Self.authHint)
         case .failed(let m): disconnect(Self.error(m))
         }
     }
@@ -118,8 +118,11 @@ extension RemoteModel {
     // R19: deep link to System Settings › Privacy & Security › Local Network.
     nonisolated static let localNetworkSettings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!
 
+    nonisolated static let authHint = "Разрешите отладку на экране ТВ (лучше «Всегда разрешать»), затем откройте пульт снова"
+
     // R11: EHOSTUNREACH while the TV answers ping = macOS Local Network privacy blocking adb.
     static func error(_ m: String) -> String {
-        m.contains("No route to host") ? localNetworkHint : "Ошибка: \(m)"
+        if m.contains("unauthorized") { return authHint } // R40
+        return m.contains("No route to host") ? localNetworkHint : "Ошибка: \(m)"
     }
 }

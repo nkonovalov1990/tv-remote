@@ -21,7 +21,7 @@ struct ADB: Sendable {
         host.contains(":") ? "[\(host)]:5555" : "\(host):5555"
     }
 
-    func connect(_ host: String) async -> ConnectResult {
+    func connect(_ host: String, askAgain: Bool = true) async -> ConnectResult {
         guard Self.isValidHost(host) else { return .failed("invalid host") }
         do {
             // adb connect exits 0 even on failure, so parse the text.
@@ -37,7 +37,11 @@ struct ADB: Sendable {
             // "connected" is also printed before the TV has accepted the RSA key.
             let state = try await run(["-s", serial(host), "get-state"]).trimmingCharacters(in: .whitespacesAndNewlines)
             if state == "device" { return .connected }
-            return state.contains("unauthorized") ? .unauthorized : .failed(state)
+            guard state.contains("unauthorized") else { return .failed(state) }
+            // R39: adb keeps the refused connection open; only a new one makes the TV check the key again.
+            guard askAgain, out.contains("already connected") else { return .unauthorized }
+            _ = try await run(["disconnect", serial(host)])
+            return await connect(host, askAgain: false)
         } catch {
             return .failed(error.localizedDescription)
         }
