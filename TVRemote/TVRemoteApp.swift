@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct TVRemoteApp: App {
     @State private var model = RemoteModel()
+    @State private var thermostat = Thermostat()
     @State private var discovery: Discovery
 
     init() { // start here: the popover content may not exist until first opened
@@ -13,7 +14,7 @@ struct TVRemoteApp: App {
 
     var body: some Scene {
         MenuBarExtra("TV Remote", systemImage: "tv") {
-            ContentView(model: model, discovery: discovery)
+            ContentView(model: model, thermostat: thermostat, discovery: discovery)
         }
         .menuBarExtraStyle(.window)
     }

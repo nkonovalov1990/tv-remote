@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Пульт — TV и термостат</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif}
+.dark{--bg:#262626;--key:#1E1E1E;--hover:#2C2C2C;--down:#383838;--line:#454545;--seg:#454545;--ink:#F2F2F2;--sub:#ABABAB;--red:#FF453A}
+.light{--bg:#ECECEC;--key:#FFFFFF;--hover:#F5F5F7;--down:#E5E5EA;--line:#C9C9CE;--seg:#D3D3D8;--ink:#1D1D1F;--sub:#5C5C61;--red:#C4001A}
+.k{box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-width:0;border:1px solid var(--line);background:var(--key);color:var(--ink);cursor:pointer;padding:0;font:inherit}
+.k:hover{background:var(--hover)}
+.k:active{background:var(--down)}
+.k:focus-visible{outline:3px solid #4C9BFF;outline-offset:-3px}
+.k:disabled{opacity:.4;cursor:default;background:var(--key)}
+.k svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.t{border:0;border-radius:8px;background:transparent;font-size:13px;font-weight:600}
+.k[aria-pressed="true"].t{background:var(--key);box-shadow:0 1px 1px rgba(0,0,0,.15)}
+.t:disabled{background:transparent}
+.b{height:32px;border-radius:10px}
+.b[aria-pressed="true"]{background:#0A5FD6;border-color:#0A5FD6;color:#FFFFFF}
+.w{position:absolute;inset:0;border:0}
+</style>
+</helmet>
+<div class="{{ theme }}" style="width: 340px; height: 517px; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: var(--bg); color: var(--ink)">
+  <div style="height: 20px; flex-shrink: 0; display: flex; align-items: center; gap: 8px">
+    <div role="img" aria-label="{{ dotLabel }}" style="width: 8px; height: 8px; border-radius: 4px; background: {{ dot }}"></div>
+    <div style="flex-grow: 1; font-size: 11px; font-weight: 600">{{ title }}</div>
+    <svg role="img" aria-label="Настройки" viewBox="0 0 24 24" style="width: 18px; height: 18px; fill: none; stroke: var(--sub); stroke-width: 2; stroke-linecap: round"><circle cx="12" cy="12" r="3"></circle><circle cx="12" cy="12" r="7"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"></path></svg>
+  </div>
+
+  <div role="group" aria-label="Устройство" style="height: 32px; flex-shrink: 0; box-sizing: border-box; padding: 2px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; background: var(--seg); border-radius: 10px">
+    <button class="k t" aria-pressed="{{ isTV }}" onClick="{{ showTV }}">TV</button>
+    <button class="k t" aria-pressed="{{ isClimate }}" onClick="{{ showClimate }}">Термостат</button>
+  </div>
+
+  <sc-if value="{{ isTV }}" hint-placeholder-val="{{ false }}">
+    <div role="group" aria-label="Раздел" style="height: 32px; flex-shrink: 0; box-sizing: border-box; padding: 2px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; background: var(--seg); border-radius: 10px">
+      <button class="k t" aria-pressed="{{ isMedia }}" onClick="{{ showMedia }}">Медиа</button>
+      <button class="k t" aria-pressed="{{ isNav }}" onClick="{{ showNav }}">Навигация</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{ isClimate }}" hint-placeholder-val="{{ true }}">
+    <div role="group" aria-label="Режим" style="height: 32px; flex-shrink: 0; box-sizing: border-box; padding: 2px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; background: var(--seg); border-radius: 10px">
+      <button class="k t" disabled="{{ dead }}" aria-pressed="{{ manual }}" onClick="{{ setManual }}">Вручную</button>
+      <button class="k t" disabled="{{ dead }}" aria-pressed="{{ program }}" onClick="{{ setProgram }}">По расписанию</button>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ isClimate }}" hint-placeholder-val="{{ true }}">
+    <div style="height: 308px; flex-shrink: 0; display: grid; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 12px">
+      <div role="status" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 20px; background: var(--key); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+        <div style="font-size: 13px; line-height: 18px; color: var(--sub)">{{ above }}</div>
+        <div style="font-size: 60px; line-height: 64px; font-weight: 600; font-variant-numeric: tabular-nums; color: {{ bigColor }}">{{ big }}</div>
+        <div style="font-size: 15px; line-height: 20px; color: var(--sub)">{{ below }}</div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))">
+        <button class="k" style="border-radius: 20px 0 0 20px" disabled="{{ minusOff }}" aria-label="Холоднее" title="Холоднее на 0,5°" onClick="{{ colder }}"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 48px; height: 48px"><path d="M5 12h14"></path></svg></button>
+        <button class="k" style="border-radius: 0 20px 20px 0; border-left-width: 0" disabled="{{ plusOff }}" aria-label="Теплее" title="Теплее на 0,5°" onClick="{{ warmer }}"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 48px; height: 48px"><path d="M5 12h14M12 5v14"></path></svg></button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ isMedia }}" hint-placeholder-val="{{ false }}">
+    <div style="height: 308px; flex-shrink: 0; display: grid; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 12px">
+      <button class="k" style="border: 0; border-radius: 20px; background: #0A5FD6; color: #FFFFFF" aria-label="Пауза / воспроизведение"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 48px; height: 48px"><path d="M4 5l9 7-9 7z" fill="currentColor"></path><path d="M17 5v14M21 5v14"></path></svg></button>
+      <div style="position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr))">
+        <button class="k" style="border-radius: 20px 0 0 20px" aria-label="Громкость меньше"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 48px; height: 48px; stroke-width: 1.6"><path d="M3 9v6h4l5 4V5L7 9H3z"></path><path d="M16 12h6"></path></svg></button>
+        <button class="k" style="border-radius: 0 20px 20px 0; border-left-width: 0" aria-label="Громкость больше"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 48px; height: 48px; stroke-width: 1.6"><path d="M3 9v6h4l5 4V5L7 9H3z"></path><path d="M16 12h6M19 9v6"></path></svg></button>
+        <div style="position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 0 6px; font-size: 15px; font-weight: 600; color: var(--sub); background: var(--key); pointer-events: none">22</div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ isNav }}" hint-placeholder-val="{{ false }}">
+    <div style="position: relative; height: 308px; flex-shrink: 0; border-radius: 20px; overflow: hidden; background: var(--line)">
+      <button class="k w" style="clip-path: polygon(1px 0, 307px 0, 230px 76px, 78px 76px); align-items: flex-start; padding-top: 24px" aria-label="Вверх"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 28px; height: 28px"><path d="M6 15l6-6 6 6"></path></svg></button>
+      <button class="k w" style="clip-path: polygon(78px 232px, 230px 232px, 307px 308px, 1px 308px); align-items: flex-end; padding-bottom: 24px" aria-label="Вниз"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 28px; height: 28px"><path d="M6 9l6 6 6-6"></path></svg></button>
+      <button class="k w" style="clip-path: polygon(0 1px, 76px 78px, 76px 230px, 0 307px); justify-content: flex-start; padding-left: 24px" aria-label="Влево"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 28px; height: 28px"><path d="M15 6l-6 6 6 6"></path></svg></button>
+      <button class="k w" style="clip-path: polygon(232px 78px, 308px 1px, 308px 307px, 232px 230px); justify-content: flex-end; padding-right: 24px" aria-label="Вправо"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 28px; height: 28px"><path d="M9 6l6 6-6 6"></path></svg></button>
+      <button class="k" style="position: absolute; left: 77px; top: 77px; width: 154px; height: 154px; border: 0" aria-label="OK"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 48px; height: 48px"><circle cx="12" cy="12" r="8"></circle></svg></button>
+      <div aria-hidden="true" style="position: absolute; inset: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 20px; pointer-events: none"></div>
+    </div>
+  </sc-if>
+
+  <div style="height: 1px; flex-shrink: 0; background: var(--line)"></div>
+
+  <sc-if value="{{ isClimate }}" hint-placeholder-val="{{ true }}">
+    <div style="flex-shrink: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+      <button class="k b" style="color: var(--red)" disabled="{{ offline }}" aria-label="{{ powerLabel }}" title="{{ powerLabel }}" onClick="{{ power }}"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 18px; height: 18px"><path d="M12 3v9"></path><path d="M6.3 6.3a8 8 0 1 0 11.4 0"></path></svg></button>
+      <button class="k b" disabled="{{ offline }}" aria-pressed="{{ locked }}" aria-label="Блокировка кнопок термостата" title="Блокировка кнопок термостата" onClick="{{ toggleLock }}"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 18px; height: 18px"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg></button>
+    </div>
+  </sc-if>
+  <sc-if value="{{ isTV }}" hint-placeholder-val="{{ false }}">
+    <div style="flex-shrink: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+      <button class="k b" style="color: var(--red)" aria-label="Питание ТВ"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 18px; height: 18px"><path d="M12 3v9"></path><path d="M6.3 6.3a8 8 0 1 0 11.4 0"></path></svg></button>
+      <button class="k b" aria-label="Домой"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 18px; height: 18px"><path d="M3 11l9-7 9 7"></path><path d="M5 10v10h14V10"></path></svg></button>
+      <button class="k b" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" style="width: 18px; height: 18px"><path d="M9 14L4 9l5-5"></path><path d="M4 9h11a5 5 0 0 1 0 10h-3"></path></svg></button>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":true},"offline":{"editor":"boolean","default":false},"$preview":{"width":340,"height":517}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { device: 'climate', tab: 'media', on: true, target: 22.5, program: false, locked: false };
+  }
+  renderVals() {
+    const s = this.state, NOW = 21.3, MIN = 5, MAX = 35;
+    const offline = this.props.offline ?? false, dead = offline || !s.on;
+    const deg = (v) => v.toFixed(1).replace('.', ',') + '°';
+    const isClimate = s.device === 'climate';
+    const set = (patch) => () => this.setState(patch);
+    const step = (d) => () => this.setState((p) => ({ target: Math.min(MAX, Math.max(MIN, p.target + d)) }));
+    const bad = isClimate && offline, idle = isClimate && !s.on;
+    return {
+      theme: (this.props.dark ?? true) ? 'dark' : 'light',
+      isClimate, isMedia: !isClimate && s.tab === 'media', isNav: !isClimate && s.tab === 'nav', isTV: !isClimate,
+      showTV: set({ device: 'tv' }), showClimate: set({ device: 'climate' }),
+      showMedia: set({ tab: 'media' }), showNav: set({ tab: 'nav' }),
+      setManual: set({ program: false }), setProgram: set({ program: true }),
+      title: isClimate ? 'Термостат' : 'YouTube',
+      dot: bad ? '#FF9500' : idle ? '#8E8E93' : '#30A14E',
+      dotLabel: bad ? 'Нет связи' : idle ? 'Выключен' : isClimate ? 'Включён' : 'ТВ включён',
+      above: offline ? 'Нет связи' : !s.on ? 'Термостат' : 'Задано',
+      big: offline ? '—' : s.on ? deg(s.target) : 'Выкл',
+      bigColor: dead ? 'var(--sub)' : 'var(--ink)',
+      below: offline ? 'Термостат не отвечает' : 'Сейчас ' + deg(NOW),
+      offline, dead, manual: !dead && !s.program, program: !dead && s.program, locked: !offline && s.locked,
+      minusOff: dead || s.target <= MIN, plusOff: dead || s.target >= MAX,
+      colder: step(-0.5), warmer: step(0.5),
+      powerLabel: s.on ? 'Выключить термостат' : 'Включить термостат',
+      power: () => this.setState((p) => ({ on: !p.on })),
+      toggleLock: () => this.setState((p) => ({ locked: !p.locked }))
+    };
+  }
+}
+</script>
+</body>
+</html>

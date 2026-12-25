@@ -26,11 +26,15 @@ private struct Press: ButtonStyle {
     }
 }
 
+private enum Device: String { case tv, thermostat }
+
 struct ContentView: View {
     @Bindable var model: RemoteModel
+    var thermostat: Thermostat
     var discovery: Discovery
     private enum Field { case host, pad }
     @FocusState private var focus: Field?
+    @AppStorage("device") private var device = Device.tv // R41
     @State private var showSettings = false
     @State private var launchAtLogin = false
 
@@ -42,7 +46,7 @@ struct ContentView: View {
         VStack(spacing: 12) {
             header
             if showSettings { settings }
-            if !model.isConnected {
+            if device == .tv && !model.isConnected {
                 Text(model.status)
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -52,38 +56,48 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            // Own segmented control: the system one can't be made 32pt tall.
-            HStack(spacing: 2) {
-                ForEach([(Tab.media, "Медиа"), (.nav, "Навигация")], id: \.0) { tab, title in
-                    let on = model.tab == tab
-                    Button { model.tab = tab } label: {
-                        Text(title).font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(on ? surface : .clear, in: RoundedRectangle(cornerRadius: 8))
-                            .shadow(color: .black.opacity(on ? 0.15 : 0), radius: 1, y: 1)
-                            .contentShape(Rectangle())
+            switcher([(Device.tv, "TV"), (.thermostat, "Термостат")], selected: device) { device = $0 }
+            Group {
+                switch device {
+                case .tv:
+                    switcher([(Tab.media, "Медиа"), (.nav, "Навигация")], selected: model.tab) { model.tab = $0 }
+                case .thermostat:
+                    let on = thermostat.state?.on == true
+                    switcher([(false, "Вручную"), (true, "По расписанию")], selected: on ? thermostat.state?.schedule : nil) { schedule in
+                        Task { await thermostat.setSchedule(schedule) }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .disabled(!on).opacity(on ? 1 : 0.4)
                 }
             }
-            .padding(2)
-            .frame(height: 32)
-            .background(Color(nsColor: .separatorColor), in: RoundedRectangle(cornerRadius: 10))
 
             Group {
-                switch model.tab {
-                case .media: media
-                case .nav: nav
+                switch (device, model.tab) {
+                case (.thermostat, _): climate
+                case (.tv, .media): media
+                case (.tv, .nav): nav
                 }
             }
             .frame(height: side)
 
             Divider()
             HStack(spacing: 8) {
-                key(.power, "power", "Питание", size: 16, tint: .red, shape: RoundedRectangle(cornerRadius: 10)).frame(height: 32)
-                key(.home, "house", "Домой", size: 16, shape: RoundedRectangle(cornerRadius: 10)).frame(height: 32)
-                key(.back, "arrow.uturn.backward", "Назад", size: 16, shape: RoundedRectangle(cornerRadius: 10)).frame(height: 32)
+                switch device {
+                case .tv:
+                    key(.power, "power", "Питание", size: 16, tint: .red, shape: RoundedRectangle(cornerRadius: 10)).frame(height: 32)
+                    key(.home, "house", "Домой", size: 16, shape: RoundedRectangle(cornerRadius: 10)).frame(height: 32)
+                    key(.back, "arrow.uturn.backward", "Назад", size: 16, shape: RoundedRectangle(cornerRadius: 10)).frame(height: 32)
+                case .thermostat: // R44
+                    let s = thermostat.state
+                    pad("power", s?.on == false ? "Включить термостат" : "Выключить термостат", size: 16, tint: .red, shape: RoundedRectangle(cornerRadius: 10)) {
+                        Task { await thermostat.togglePower() }
+                    }
+                    .frame(height: 32).disabled(s == nil).opacity(s == nil ? 0.4 : 1)
+                    pad("lock", "Блокировка кнопок термостата", size: 16, tint: s?.locked == true ? .white : .primary, fill: s?.locked == true ? accent : nil, shape: RoundedRectangle(cornerRadius: 10)) {
+                        Task { await thermostat.toggleLock() }
+                    }
+                    .accessibilityAddTraits(s?.locked == true ? .isSelected : [])
+                    .frame(height: 32).disabled(s == nil).opacity(s == nil ? 0.4 : 1)
+                }
             }
         }
         .padding(16)
@@ -100,12 +114,20 @@ struct ContentView: View {
         .task { // R10 connect first, then R17 poll; cancelled when the popover closes
             await model.connectIfSaved()
             while !Task.isCancelled {
-                await model.refresh()
+                if device == .tv { await model.refresh() }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        .task(id: device) { // R51
+            guard device == .thermostat else { return }
+            thermostat.reset()
+            while !Task.isCancelled {
+                await thermostat.sync()
                 try? await Task.sleep(for: .seconds(2))
             }
         }
         .onKeyPress(phases: [.down, .repeat]) { p in // R5'; ignored while typing the IP
-            guard focus != .host, let key = shortcut(p.key) else { return .ignored }
+            guard device == .tv, focus != .host, let key = shortcut(p.key) else { return .ignored }
             if p.phase == .repeat && model.isBusy { return .handled } // R21
             Task { await model.press(key) }
             return .handled
@@ -114,16 +136,48 @@ struct ContentView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            let asleep = model.isConnected && model.tv?.awake == false // R13
-            Circle().fill(!model.isConnected ? Color.orange : asleep ? Color.secondary : Color.green).frame(width: 8, height: 8)
-                .accessibilityLabel(!model.isConnected ? "Нет связи" : asleep ? "ТВ спит" : "ТВ включён")
-            Text(model.tv?.appName ?? (model.host.isEmpty ? "Телевизор не выбран" : model.host)) // R14
+            let (color, label, title) = headline
+            Circle().fill(color).frame(width: 8, height: 8).accessibilityLabel(label)
+            Text(title)
                 .font(.subheadline.weight(.semibold))
             Spacer()
             Button { showSettings.toggle(); focus = .pad } label: { Image(systemName: "gearshape") }
                 .buttonStyle(.borderless)
                 .help("Настройки").accessibilityLabel("Настройки")
         }
+    }
+
+    private var headline: (Color, String, String) {
+        switch device {
+        case .tv:
+            let title = model.tv?.appName ?? (model.host.isEmpty ? "Телевизор не выбран" : model.host) // R14
+            if !model.isConnected { return (.orange, "Нет связи", title) }
+            return model.tv?.awake == false ? (.secondary, "ТВ спит", title) : (.green, "ТВ включён", title) // R13
+        case .thermostat:
+            guard let s = thermostat.state else { return (.orange, "Нет связи", "Термостат") }
+            return s.on ? (.green, "Включён", "Термостат") : (.secondary, "Выключен", "Термостат")
+        }
+    }
+
+    /// Own segmented control: the system one can't be made 32pt tall.
+    private func switcher<T: Hashable>(_ items: [(T, String)], selected: T?, pick: @escaping (T) -> Void) -> some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.0) { item, title in
+                let on = item == selected
+                Button { pick(item) } label: {
+                    Text(title).font(.system(size: 13, weight: .semibold))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(on ? surface : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .shadow(color: .black.opacity(on ? 0.15 : 0), radius: 1, y: 1)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .frame(height: 32)
+        .background(Color(nsColor: .separatorColor), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var settings: some View {
@@ -186,6 +240,34 @@ struct ContentView: View {
         }
     }
 
+    private var climate: some View {
+        let s = thermostat.state
+        let big = s.map { $0.on ? Thermostat.degrees($0.target) : "Выкл" } ?? "—"
+        return VStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 20).fill(surface)
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(nsColor: .separatorColor)))
+                .overlay(VStack(spacing: 6) { // R42, R45
+                    Text(s.map { $0.on ? "Задано" : "Термостат" } ?? (thermostat.problem == nil ? "Термостат" : "Нет связи"))
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text(big).font(.system(size: 60, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(s?.on == true ? .primary : .secondary)
+                    Text(s.map { "Сейчас \(Thermostat.degrees($0.current))" } ?? thermostat.problem ?? "Подключение…")
+                        .font(.system(size: 15)).foregroundStyle(.secondary)
+                })
+                .accessibilityElement(children: .combine)
+            HStack(spacing: 0) { // R43
+                stepper(up: false, "minus", "Холоднее на 0,5°", UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20))
+                stepper(up: true, "plus", "Теплее на 0,5°", UnevenRoundedRectangle(bottomTrailingRadius: 20, topTrailingRadius: 20))
+            }
+        }
+    }
+
+    private func stepper(up: Bool, _ symbol: String, _ label: String, _ shape: UnevenRoundedRectangle) -> some View {
+        let can = thermostat.canStep(up: up)
+        return pad(symbol, label, size: 40, shape: shape) { Task { await thermostat.step(up: up) } }
+            .disabled(!can).opacity(can ? 1 : 0.4)
+    }
+
     private var nav: some View {
         let edges: [(Key, String, String, Alignment)] = [
             (.up, "chevron.up", "Вверх", .top), (.right, "chevron.right", "Вправо", .trailing),
@@ -209,21 +291,27 @@ struct ContentView: View {
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(nsColor: .separatorColor)))
     }
 
-    /// The repeated key look: surface fill + hairline border, icon aligned inside; only the shape is hit-testable.
     private func key<S: Shape>(_ k: Key, _ symbol: String, _ label: String, size: CGFloat,
                                tint: Color = .primary, shape: S, align: Alignment = .center, inset: CGFloat = 0, value: Int? = nil) -> some View {
-        Button {
+        pad(symbol, label, size: size, tint: tint, shape: shape, align: align, inset: inset) {
             if (k == .volumeUp || k == .volumeDown) && model.isBacklogged { return } // R35
             Task { await model.press(k) }
-        } label: {
-            shape.fill(surface)
+        }
+        .accessibilityValue(value.map(String.init) ?? "")
+    }
+
+    /// The repeated key look: surface fill + hairline border, icon aligned inside; only the shape is hit-testable.
+    private func pad<S: Shape>(_ symbol: String, _ label: String, size: CGFloat, tint: Color = .primary, fill: Color? = nil,
+                               shape: S, align: Alignment = .center, inset: CGFloat = 0, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            shape.fill(fill ?? surface)
                 .overlay(shape.stroke(Color(nsColor: .separatorColor)))
                 .overlay(Image(systemName: symbol).font(.system(size: size)).foregroundStyle(tint).padding(inset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: align))
                 .contentShape(shape)
         }
         .buttonStyle(Press())
-        .help(label).accessibilityLabel(label).accessibilityValue(value.map(String.init) ?? "")
+        .help(label).accessibilityLabel(label)
     }
 
     private func shortcut(_ k: KeyEquivalent) -> Key? {
