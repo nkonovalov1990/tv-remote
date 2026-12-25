@@ -2,3 +2,5 @@ TVRemote.xcodeproj/
 build/
 DerivedData/
 .DS_Store
+# Thermostat key (SPEC-0006 R46)
+device.json
